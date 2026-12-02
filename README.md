@@ -79,7 +79,7 @@ These capabilities form part of the broader V1 product scope.
 
 Book Flight uses a server-side integration boundary for communication with Duffel.
 
-The mobile application must never communicate directly with Duffel or contain provider credentials.
+The mobile application must not call Duffel REST endpoints directly or contain a Duffel access token. A narrowly scoped exception is approved for Duffel's official React Native customer-card capture and 3DS SDK components, using only the restricted client key required by that SDK.
 
 ### Flight search architecture
 
@@ -124,8 +124,9 @@ The mobile application must never communicate directly with Duffel or contain pr
 
 ### Important architectural decisions
 
-1. Duffel communication happens exclusively through Appwrite Functions.
-2. The Duffel access token is stored as a server-side secret.
+1. Duffel REST API communication and all booking/order business operations happen through Appwrite Functions.
+2. The Duffel access token is stored as a server-side secret and is never exposed to the mobile application.
+3. The only approved mobile-side Duffel integration is the official customer-card capture/3DS SDK flow and its restricted client key. This exception does not permit direct Duffel REST calls or moving order-creation logic into the app.
 3. The mobile application communicates with Appwrite using the Appwrite Functions execution endpoint.
 4. Provider responses are validated and normalized before being returned to the application.
 5. Client-supplied offer and seat information is treated as untrusted comparison data during fresh validation.
