@@ -448,5 +448,5 @@ Book Flight V1 succeeds when customers can confidently discover, select, purchas
 
 The product should fulfil this purpose reliably before expanding into additional travel services.
 
-**The objective is not to build the flight-booking application with the most features. It is to build a flight-booking application that customers can depend on.**# Book Flight
+**The objective is not to build the flight-booking application with the most features. It is to build a flight-booking application that customers can depend on.**
 
