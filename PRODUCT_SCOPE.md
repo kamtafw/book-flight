@@ -115,7 +115,7 @@ Users should be able to complete their selected flight bookings.
 - Duplicate transaction protection.
 - Transaction recovery and reconciliation.
 
-**Note:** Detailed payment architecture, payment-provider selection, and booking lifecycle implementation will be defined in a separate technical discussion before payment integration.
+**Note:** The initial payment direction is Duffel's approved customer-card integration. Detailed payment and booking lifecycle contracts must be completed before implementation. Provider eligibility, supported card/region restrictions, and React Native SDK compatibility must be verified. The official Duffel React Native card-capture/3DS components are a narrowly scoped mobile exception; mobile must not call Duffel REST endpoints or contain Duffel access tokens.
 
 ### 3.4 Booking Management
 
@@ -193,18 +193,20 @@ The following capabilities are mandatory for V1 completion.
 V1 must support the following journey:
 
 1. A customer opens Book Flight.
-2. The customer searches for available flights.
+2. The customer searches for available one-way or round-trip flights.
 3. The customer compares available options.
 4. The customer selects a preferred flight.
 5. The customer provides passenger information.
 6. The customer selects optional services where available.
 7. The customer reviews the booking and final price.
-8. The customer proceeds with payment.
-9. The application verifies payment and completes the booking process.
-10. The airline reservation is confirmed.
-11. The ticket is successfully issued.
-12. The customer receives access to their booking reference and ticket.
-13. The customer can return later to retrieve their booking.
+8. The customer establishes or authenticates their customer identity using email OTP. This happens before payment; an already authenticated customer does not need another OTP by default.
+9. The application creates a persistent internal booking associated with the customer, preserving the accepted itinerary, passenger, and pricing snapshots.
+10. The customer proceeds with the supported payment flow.
+11. The application verifies payment and completes the booking process.
+12. The airline reservation is confirmed.
+13. The ticket is successfully issued.
+14. The customer receives access to their booking reference and ticket.
+15. The customer can return later to retrieve their booking.
 
 The application must also account for foreseeable failures throughout this journey.
 
