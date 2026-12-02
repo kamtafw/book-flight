@@ -448,9 +448,10 @@ The following documentation provides additional context for the project's direct
 | Document                            | Purpose                                                                           |
 | ----------------------------------- | --------------------------------------------------------------------------------- |
 | `PRODUCT_SCOPE.md`                  | Defines the product vision, V1 capabilities, boundaries, and completion criteria. |
+| `docs/booking/customer-and-booking-architecture.md` | Records the approved CA-01 customer identity and CA-02 booking domain contracts. |
 | `functions/flight-search/README.md` | Documents the Appwrite Function configuration and provider request contracts.     |
 
-The product scope is the authoritative reference for evaluating new feature proposals and determining V1 completion.
+The product scope is the authoritative reference for evaluating new feature proposals and determining V1 completion. The customer and booking architecture document records approved domain contracts; it does not replace the product scope or define final persistence schemas.
 
 ---
 
