@@ -2,7 +2,7 @@
 
 ## Project Scope & V1 Definition
 
-**Document version:** 1.0  
+**Document version:** 1.1  
 **Status:** Working baseline  
 **Product:** Book Flight  
 **Release target:** V1
@@ -67,7 +67,6 @@ Users should be able to discover flights that meet their travel requirements.
 
 - One-way flight search.
 - Round-trip flight search.
-- Multi-city flight search.
 - Multiple passenger types (adults, children, and infants).
 - Flight search results.
 - Flight comparison.
@@ -106,7 +105,8 @@ Users should be able to complete their selected flight bookings.
 - Booking readiness validation.
 - Payment initiation and processing.
 - Payment verification.
-- Booking/order creation.
+- Persistent internal booking creation before payment or provider order creation.
+- Duffel order creation and association with the internal booking.
 - Booking confirmation.
 - Electronic ticket issuance.
 - Ticket retrieval.
@@ -161,9 +161,9 @@ Users should have a persistent customer identity and access to their booking his
 - Secure session management.
 - User preferences.
 
-Account registration will be optional under the current proposed direction, with support for guest checkout.
+Account creation is deferred until the customer reaches the identity step during their first booking. Email verification is required before payment. Successful OTP verification automatically authenticates both new and existing customers. Customers may subsequently authenticate using email + OTP or email + password (after configuring a password).
 
-Guest bookings must still have a reliable customer contact identity and a secure means of subsequent retrieval.
+There is no separate guest-customer type in the approved customer domain. Every established customer has an internal customer identity associated with exactly one Appwrite Auth account. A customer can book for themselves or for other travellers. Customer identity and passenger identity remain independent.
 
 ---
 
@@ -180,8 +180,8 @@ The following capabilities are mandatory for V1 completion.
 | Passenger management  | Support multiple passengers and relevant passenger relationships.  |
 | Additional services   | Support optional seat selection and appropriate validation.        |
 | Booking review        | Present accurate itinerary and pricing information.                |
-| Payment               | Process and verify payments through a supported provider.          |
-| Booking creation      | Successfully create and confirm airline reservations.              |
+| Payment               | Process and verify payments through Duffel's approved customer-card flow. |
+| Booking creation      | Persist an internal booking, then create and confirm the airline reservation. |
 | Ticket issuance       | Obtain and provide access to issued tickets.                       |
 | Booking retrieval     | Allow customers to retrieve and view existing bookings.            |
 | Account management    | Support customer identity and booking ownership.                   |
@@ -277,6 +277,9 @@ The following capabilities are not prerequisites for V1 completion.
 | Social trip planning                                     | Future enhancement |
 | Advanced travel analytics                                | Future enhancement |
 | Multi-provider flight inventory expansion                | Future enhancement |
+| Multi-city flight search                                 | Deferred           |
+| Flexible-date search                                     | Deferred           |
+| Nearby-airport search                                    | Deferred           |
 
 These classifications do not mean the capabilities are unimportant.
 
@@ -327,7 +330,7 @@ Book Flight can be considered a complete V1 product when the following condition
 
 ### Flight Discovery
 
-- Users can search for one-way, round-trip, and multi-city flights.
+- Users can search for one-way and round-trip flights.
 - Users can search with supported passenger combinations.
 - Users can compare and select available flights.
 - Flight details and important fare conditions are accessible.
@@ -351,7 +354,7 @@ Book Flight can be considered a complete V1 product when the following condition
 
 ### Booking Management
 
-- Customers can retrieve their bookings.
+- Customers can authenticate using email OTP or email/password and retrieve their bookings.
 - Customers can access their booking details and itineraries.
 - Customers can retrieve issued tickets.
 - Booking information remains accessible after leaving and reopening the application.
@@ -408,7 +411,7 @@ Valuable but not necessary for V1 completion.
 
 Does not align sufficiently with the product vision or intended direction.
 
-Only categories A and B qualify for active V1 development consideration.
+Only categories A and B qualify for active V1 development consideration. Multi-city search, flexible-date search, and nearby-airport search are deferred and are not V1 completion requirements.
 
 Categories C and D should not interrupt ongoing V1 work unless an explicit scope revision is approved.
 
@@ -429,7 +432,15 @@ Approved changes must be reflected in the document's version history.
 
 ---
 
-## 11. Definition of Product Success
+## 11. Approved Identity and Payment Direction
+
+The first-booking identity step is deferred until checkout preparation is complete. A new customer verifies an email address using OTP before payment; successful verification provisions the customer identity and automatically authenticates them. An existing customer can use OTP to authenticate and load their existing booking history. Returning customers may also use email/password after configuring a password. OTP is not required again at payment for a customer who already has a valid authenticated session, unless reauthentication or additional verification is warranted.
+
+The initial payment direction is Duffel's approved customer-card integration. The official Duffel React Native card-capture/3DS components are a narrowly scoped mobile exception; mobile must not call Duffel REST endpoints or contain Duffel access tokens. Provider eligibility and supported card/region constraints must be verified before implementation.
+
+A persistent internal booking is created after checkout validation, customer authentication, and final review acceptance, but before payment or Duffel order creation. It belongs to the customer and preserves booking-specific passenger, itinerary, and accepted pricing snapshots. It is distinct from the external Duffel order. Detailed transaction states, payment/order operations, and persistence schema are defined in the architecture milestones.
+
+## 12. Definition of Product Success
 
 Book Flight V1 succeeds when customers can confidently discover, select, purchase, and retrieve flight bookings without uncertainty about their selected flights, prices, payments, reservations, or tickets.
 
