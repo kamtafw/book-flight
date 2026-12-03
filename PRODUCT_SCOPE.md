@@ -2,7 +2,7 @@
 
 ## Project Scope & V1 Definition
 
-**Document version:** 1.2  
+**Document version:** 1.3  
 **Status:** Working baseline  
 **Product:** Book Flight  
 **Release target:** V1
@@ -454,3 +454,24 @@ The product should fulfil this purpose reliably before expanding into additional
 
 **The objective is not to build the flight-booking application with the most features. It is to build a flight-booking application that customers can depend on.**
 
+
+
+---
+
+## 12. Persistence Architecture Baseline
+
+The approved CA-05 persistence architecture establishes the following baseline for V1:
+
+- **Persistence services:** Appwrite TablesDB for structured customer, booking, and transaction records; Appwrite Storage for ticket files.
+- **Access boundary:** All customer, booking, and transaction persistence access goes through trusted backend Appwrite Functions. The mobile application has no direct TablesDB read/write access.
+- **Logical responsibilities:** Customers, bookings, booking passengers, booking itinerary, booking pricing, payment attempts, provider operations, ticket documents, and provider events. These are logical responsibilities, not a fixed physical table count.
+- **References:** Cross-entity references use explicit scalar IDs. Backend functions enforce referential integrity and ownership rather than relying on native Appwrite relationship columns.
+- **Snapshots:** Internal domain data is stored in structured typed records. Serialized JSON is reserved for selected opaque provider-specific information that does not require field-level queries.
+- **Sensitive information:** Sensitive travel-document values require application-layer encryption with backend-managed keys, restricted access, masking, minimization, and retention controls. Card PAN and CVV must not be stored.
+- **Indexes and constraints:** The physical schema must enforce unique customer account association, normalized customer email, booking reference, and provider event deduplication, and support documented booking-history, booking-detail, transaction, and worker query patterns.
+- **Atomicity:** Appwrite database transactions protect logically inseparable internal writes. They must never remain open across external provider calls. External operation intent is persisted before the call, and uncertain outcomes are reconciled before potentially duplicative retries.
+- **Operations:** Automated backups, tested restoration, provider reconciliation after recovery, category-based retention, and version-controlled schema migrations are production requirements.
+
+CA-05 establishes the persistence architecture, not a deployed database schema. Exact physical tables, columns, types, lengths, indexes, SDK/runtime versions, encryption/key-management configuration, backup configuration, and retention/recovery targets require a separate implementation-ready specification and review.
+
+The detailed Duffel payment, order, ticket, webhook, idempotency, and reconciliation contracts remain owned by CA-06 and must not be inferred from this persistence baseline.
