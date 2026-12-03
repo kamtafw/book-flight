@@ -121,6 +121,10 @@ Users should be able to complete their selected flight bookings.
 
 Users should be able to retrieve and access their existing bookings.
 
+Booking access is available only to the authenticated customer who owns the booking. The backend derives ownership from the authenticated Appwrite identity; a booking reference, passenger identity, or client-supplied customer ID cannot grant access. Booking history is available across devices after authentication. A dedicated recovery process for customers who permanently lose access to their registered email is deferred beyond V1; no booking-reference-only recovery or ownership-transfer workflow is included.
+
+
+
 **Capabilities:**
 
 - Upcoming bookings.
@@ -163,7 +167,7 @@ Users should have a persistent customer identity and access to their booking his
 
 Account creation is deferred until the customer reaches the identity step during their first booking. Email verification is required before payment. Successful OTP verification automatically authenticates both new and existing customers. Customers may subsequently authenticate using email + OTP or email + password (after configuring a password).
 
-There is no separate guest-customer type in the approved customer domain. Every established customer has an internal customer identity associated with exactly one Appwrite Auth account. A customer can book for themselves or for other travellers. Customer identity and passenger identity remain independent.
+There is no separate guest-customer type in the approved customer domain. Every established customer has an internal customer identity associated with exactly one Appwrite Auth account. A customer can book for themselves or for other travellers. Customer identity and passenger identity remain independent. All booking retrieval requires authentication and server-side ownership checks. Booking references and passenger identity do not grant access. Dedicated recovery for permanent loss of registered email access is deferred beyond V1.
 
 ---
 
@@ -254,6 +258,8 @@ Additional requirements:
 - A support escalation route for unresolved cases.
 
 Detailed implementation contracts for these requirements will be established separately.
+
+The backend owns transaction orchestration and authoritative booking-state decisions. Booking, payment, airline reservation, and ticket issuance outcomes are tracked independently. A booking is successful only when the airline reservation is confirmed and required tickets are issued for all passengers. Uncertain external outcomes must be reconciled before a potentially duplicative retry. The precise payment state machine and Duffel order-creation sequence remain subject to validation against the actual provider integration contract.
 
 ---
 
