@@ -1,13 +1,13 @@
 # Customer and Booking Architecture
 
-**Document status:** Approved conceptual contracts for CA-01 through CA-04  
+**Document status:** Approved conceptual contracts for CA-01 through CA-05  
 **Last updated:** 3 December 2026  
 **Scope:** Customer identity and persistent booking domain  
 **Implementation status:** No implementation changes are included in this document.
 
 This document records the decisions approved during the customer and booking architecture phase. It is intended to preserve the agreed domain boundaries and invariants as later milestones define transaction lifecycle, persistence, provider integration, and implementation details.
 
-It is a conceptual domain and transaction contract, not a final database schema, API specification, or provider-specific state machine. Where a detail is explicitly marked as pending, later milestones must settle it without silently changing the approved decisions.
+It records approved customer, booking, transaction, access, and persistence architecture contracts. It is not a final physical database schema, API specification, or provider-specific state machine. Where a detail is explicitly marked as pending, later milestones must settle it without silently changing the approved decisions.
 
 ## 1. Product and architecture context
 
@@ -516,15 +516,17 @@ Sensitive passenger and travel information remains subject to the security, encr
 
 ## 6. Persistence and implementation boundaries
 
-The domain contracts above do not yet prescribe the final Appwrite TablesDB schema, indexes, permissions, or API payloads. These belong in the persistence architecture milestone (CA-05).
+CA-05 defines the approved persistence architecture at the logical level. It selects Appwrite TablesDB for structured business and transaction records and Appwrite Storage for ticket files. It does not yet prescribe the complete physical table/column schema, exact field lengths, SDK versions, or deployed configuration; those require a separate implementation-ready schema specification.
 
 The implementation must preserve these boundaries:
 
 - The backend is authoritative for customer provisioning, booking ownership, booking persistence, transaction state, provider operations, and customer booking retrieval.
+- All customer, booking, and transaction persistence access goes through trusted backend Appwrite Functions. The mobile application has no direct TablesDB read/write access.
 - The mobile application may hold temporary checkout workflow state but cannot authoritatively assign customer ownership or mutate transaction-critical booking fields.
 - Client-supplied values are untrusted and must be validated by the backend before transaction-critical operations.
+- Cross-entity references use explicit scalar IDs rather than native Appwrite relationship columns. Backend functions enforce referential integrity and ownership.
 - Database writes and external Duffel operations cannot be assumed to be atomic. Persist operation intent before making external calls, record provider outcomes, and reconcile uncertain results.
-- Sensitive passenger/travel-document data requires restricted access, appropriate encryption, masking, retention controls, and protection from logs. Exact implementation is to be designed in the relevant security/persistence work.
+- Sensitive passenger/travel-document data requires minimization, restricted access, application-layer encryption where specified, masking, retention controls, and protection from logs.
 
 ## 7. Decisions intentionally deferred
 
@@ -532,14 +534,14 @@ The following implementation details remain open and must be handled in their re
 
 | Area | Owning milestone | Open responsibility |
 | --- | --- | --- |
-| Detailed state transitions and expiry classifications | CA-05 / CA-06 | Finalize persistence representation and provider-informed transitions without changing the approved CA-03 business outcomes. |
+| Detailed state transitions and expiry classifications | CA-06 | Finalize provider-informed transitions and expiry handling without changing the approved CA-03 business outcomes. |
 | Provider payment/order operation mapping | CA-06 / BR-06 / BR-07 | Map actual Duffel operations, events, idempotency, uncertain outcomes, and reconciliation into the CA-03 internal contract. |
 | Lost-email account recovery | Deferred beyond V1 | No dedicated recovery or booking-ownership transfer flow is included; revisit only if customer demand justifies it. |
-| Persistence schema and indexes | CA-05 | Map the approved domain to Appwrite persistence and permissions. |
+| Physical persistence schema | Schema specification after CA-05 | Define exact tables, columns, types, field lengths, and deployable schema artifacts. |
 | Duffel integration mapping | CA-06 | Define provider resource references, requests, events, and reconciliation. |
-| Booking reference format | CA-05 | Define generation, uniqueness, collision handling, and display rules. |
+| Booking reference format | Physical schema/implementation specification | Define generation, uniqueness, collision handling, and display rules. |
 | Booking expiry and abandoned-attempt policy | CA-03 | Define when incomplete bookings expire and how they remain auditable. |
-| Customer contact snapshot policy | CA-05 | Decide which customer contact details are snapshotted for historical communication. |
+| Customer contact snapshot policy | Physical schema specification | Decide which customer contact details are snapshotted for historical communication. |
 | Post-order cancellation/modification | Booking management | Define a separate management workflow; not part of current V1 implementation. |
 
 ## 8. Milestone status
@@ -548,8 +550,215 @@ The following implementation details remain open and must be handled in their re
 - **CA-02 Booking Domain:** Conceptual contract approved on 2 December 2026.
 - **CA-03 Transaction Lifecycle:** Conceptual contract approved on 3 December 2026. Provider-specific payment states and order-creation sequence remain deferred to CA-06.
 - **CA-04 Booking Access and Account Recovery:** Conceptual contract approved on 3 December 2026. Dedicated recovery for loss of registered email access is deferred beyond V1.
-- **CA-05 Persistence Architecture:** Next milestone; pending.
-- **CA-06 Provider Integration:** Pending.
+- **CA-05 Persistence Architecture:** Approved on 3 December 2026. Logical persistence responsibilities, access boundary, relationship strategy, snapshot storage, index/uniqueness requirements, security, atomic-write rules, backup/recovery, retention principles, and migration approach are established.
+- **CA-06 Provider Integration:** Next milestone; pending.
 - **CA-07 Architecture Consolidation:** Pending.
 
-No application source code or database schema changes are implied by approval of these conceptual contracts.
+Approval of CA-05 establishes the persistence architecture but does not authorize implementation. Exact physical tables, columns, field types/lengths, indexes, SDK/runtime choices, encryption configuration, and operational targets must be specified and reviewed before implementation. No application source code or database schema changes are implied by approval of these conceptual contracts.
+
+
+---
+
+## 9. CA-05: Persistence Architecture
+
+### 9.1 Core decision and technology
+
+Appwrite TablesDB is the approved initial persistence technology for structured customer, booking, and transaction records. Appwrite Storage is the approved initial storage service for actual ticket files, with controlled backend access.
+
+This is an architectural selection, not a claim that persistence has already been implemented or that a database schema has been deployed. The exact physical schema and SDK/runtime integration remain implementation-planning work.
+
+### 9.2 Persistence access boundary
+
+All customer, booking, and transaction data is accessed through trusted backend Appwrite Functions.
+
+- The mobile application has no direct TablesDB read or write access.
+- Mobile operations call backend functions for customer, booking, payment, and ticket workflows.
+- Backend functions validate the Appwrite session, resolve the internal customer identity, and enforce booking ownership.
+- Ownership is derived from authenticated server-side identity. Client-supplied customer IDs are never trusted for authorization.
+- Server-side Appwrite credentials remain in backend environment secrets and are never included in the mobile application.
+- Backend credentials and function permissions follow least privilege.
+- Sensitive operational records are not exposed through general customer booking endpoints.
+- Ticket files are retrieved through authorized backend operations; unrestricted storage references are not exposed.
+
+Authentication establishes the customer's identity; authorization separately determines which records and operations that identity may access.
+
+### 9.3 Nine logical persistence responsibilities
+
+The initial persistence model contains nine approved logical responsibilities. These do not prescribe exactly nine physical TablesDB tables; one responsibility may require multiple tables, and physical grouping must be justified by access patterns and integrity requirements.
+
+| # | Logical responsibility | Purpose |
+| --- | --- | --- |
+| 1 | Customers | Internal customer identity, Appwrite account association, verified email, customer contact, status, and timestamps. |
+| 2 | Bookings | Durable booking record, customer ownership, customer-facing reference, lifecycle outcome, provider association, and timestamps. |
+| 3 | Booking passengers | Booking-specific passenger snapshots, including relevant identity/travel details, provider passenger references, and passenger relationships. |
+| 4 | Booking itinerary | Historical itinerary snapshot, including journey slices, flight segments, carriers, timings, connections, and relevant fare information. |
+| 5 | Booking pricing | Validated and accepted pricing snapshot, separate from actual charges, refunds, and reversals. |
+| 6 | Payment attempts | Individual payment attempts and their financial outcomes, including uncertain outcomes and reversals. |
+| 7 | Provider operations | External operation intent, identifiers, processing outcomes, and reconciliation evidence. |
+| 8 | Ticket documents | Ticket issuance metadata and secure references to actual ticket files. |
+| 9 | Provider events | Received provider events, deduplication identifiers, processing status, and event-processing evidence. |
+
+The logical responsibilities remain independent of Duffel response structures. Provider-specific payloads may be retained selectively as operational evidence, but they do not define the internal booking domain.
+
+### 9.4 Relationships and referential integrity
+
+Use explicit scalar ID references between persistence entities rather than native Appwrite relationship columns in the initial schema.
+
+Examples include:
+
+- `bookings.customer_id` referencing the internal customer ID.
+- `booking_passengers.booking_id` referencing the internal booking ID.
+- Itinerary and pricing records referencing their booking ID; segment records also reference their slice where required.
+- Payment attempts, provider operations, and ticket records referencing their booking ID.
+- Provider event records referencing the relevant operation or booking where that association is known.
+
+Backend functions enforce referential integrity, ownership, and controlled deletion. Reference columns receive indexes based on the approved query patterns. Unique constraints are used where identity or deduplication requires uniqueness.
+
+This choice reduces coupling to Appwrite relationship loading, nesting, permission, and schema-evolution behaviour. It does not remove the requirement to maintain relational integrity in backend logic.
+
+### 9.5 Snapshot and payload storage
+
+Use a structured-first, JSON-where-appropriate approach.
+
+- Store internal domain data that must be queried, validated, displayed, or independently updated in typed columns and related rows.
+- Store itinerary slices and segments as structured records rather than serializing the entire itinerary or booking into one opaque field.
+- Store opaque provider-specific fragments only where they are needed for operational support, audit, or reconciliation. Use serialized JSON in a text field such as `longtext` when individual properties do not need to be queried.
+- Do not persist entire provider responses indiscriminately. Minimize retained fields and remove or protect unnecessary personal, authentication, and payment information.
+- Keep accepted booking pricing separate from actual payment records.
+- Preserve booking-specific passenger, itinerary, and pricing snapshots independently of mutable customer or reusable traveller profile information.
+
+Appwrite TablesDB does not provide a conventional JSON column type. Serialized JSON text is therefore an opaque payload, not a substitute for structured queryable domain data.
+
+### 9.6 Sensitive data and ticket files
+
+Sensitive travel-document values require application-layer encryption before database storage.
+
+- Encryption keys are controlled by the backend and stored separately from the database and mobile application.
+- Key rotation and recovery must be supported by an explicit key-management procedure before production use.
+- Raw travel-document values must never appear in application logs, error messages, analytics, or operational dashboards.
+- Return masked values wherever the full value is not required.
+- Restrict access to the backend operations that genuinely require full document values.
+- Apply data minimization and define retention independently for sensitive travel-document data.
+- Do not store card PAN or CVV in Book Flight persistence.
+- Do not log passwords, OTPs, authentication tokens, card details, or raw travel-document values.
+
+Actual ticket files are stored in Appwrite Storage where supported. The `ticket_documents` persistence responsibility stores document metadata and a secure storage reference. A metadata row alone does not prove ticket issuance: required ticket issuance must be verified for every passenger before the booking can become confirmed.
+
+### 9.7 Indexes, uniqueness, and query patterns
+
+The physical schema must support these initial constraints and access patterns:
+
+| Entity | Requirement |
+| --- | --- |
+| Customers | Unique Appwrite `account_id` association. |
+| Customers | Unique normalized email. |
+| Bookings | Unique customer-facing booking reference. |
+| Bookings | Composite lookup by `customer_id` and `created_at` for customer history ordered newest first. |
+| Booking passengers | Index by `booking_id`; add passenger-specific lookup only where required. |
+| Itinerary slices and segments | Index by `booking_id`; segments also support lookup by slice reference. |
+| Booking pricing | Index by `booking_id`. |
+| Payment attempts | Index by `booking_id`. |
+| Provider operations | Index by `booking_id`; provider/resource references are unique only where the provider guarantees the relevant uniqueness, scoped by provider and resource type when necessary. |
+| Ticket documents | Index by `booking_id` and passenger reference as required for ticket retrieval. |
+| Provider events | Unique provider event identifier, scoped by provider where necessary, to support event deduplication. |
+
+Background processing and reconciliation also require indexes supporting queries such as:
+
+- Operation status plus `next_attempt_at` for scheduled processing.
+- Operation status plus `updated_at` for stale-operation detection and reconciliation.
+- Provider-event processing status for unprocessed or failed events.
+
+Do not index every status or timestamp automatically. Each physical index must support a documented query pattern and be checked against Appwrite index constraints.
+
+Uniqueness constraints prevent duplicate records within their defined scope; they do not independently prevent duplicate external payment or order operations. Operation-level idempotency and uncertain-outcome reconciliation are specified in CA-06.
+
+### 9.8 Atomic internal writes and external operations
+
+Use Appwrite database transactions for logically inseparable internal writes.
+
+For example, creating a persistent booking may atomically create:
+
+1. The booking record.
+2. Its passenger snapshots.
+3. Its itinerary slice and segment records.
+4. Its accepted pricing snapshot.
+5. The initial provider-operation record, where part of the agreed creation contract.
+
+If a required internal write fails, the transaction must not leave a partially created booking aggregate.
+
+Never keep a database transaction open while waiting for Duffel or another external service. Appwrite database transactions do not include external provider calls.
+
+The approved external-operation pattern is:
+
+1. Persist operation intent and its internal identifier.
+2. Commit the database transaction.
+3. Make the external provider request.
+4. Persist the observed provider response or outcome.
+5. Reconcile uncertain outcomes before any potentially duplicative retry.
+
+A timeout or missing response does not prove that an external operation failed.
+
+### 9.9 Backup, restoration, and disaster recovery
+
+Production readiness requires:
+
+- Automated backups for persistent booking and transaction data.
+- Restricted administrative and backup access.
+- A documented restoration procedure.
+- Periodic restoration tests, not merely confirmation that backups exist.
+- Recovery procedures that account for both TablesDB records and ticket files in Appwrite Storage.
+- Reconciliation with Duffel after restoration when external operations may have progressed beyond the restored internal records.
+
+Restoration is a recovery process, not simply a database rollback. Provider resources and events may have advanced after the restored backup point.
+
+Backup frequency, backup retention, recovery-point objective (RPO), and recovery-time objective (RTO) must be established against the selected Appwrite plan and actual operational requirements before production deployment. No unsupported platform guarantee is assumed by this architecture.
+
+### 9.10 Retention and deletion principles
+
+Retention is defined by data category rather than one universal duration.
+
+- Customer records are retained while accounts are active and as required for legitimate booking, legal, and operational purposes.
+- Booking and financial records are preserved according to applicable obligations and the need to explain or reconcile transactions.
+- Passenger snapshots remain part of historical booking evidence, subject to sensitive-data minimization.
+- Travel-document values are retained only as long as operationally and legally necessary.
+- Payment attempts retain appropriate financial audit information without storing prohibited card credentials.
+- Provider operations and events retain enough evidence for audit, deduplication, and recovery.
+- Ticket files are retained according to customer access needs and applicable obligations.
+
+Exact retention durations are not established in CA-05. They must be determined against applicable Nigerian requirements, other jurisdictions served, provider requirements, and operational needs.
+
+Account deletion, personal-data deletion, and retention of records required for legal, financial, or operational purposes are separate decisions. Deleting an account must not automatically destroy records needed to explain a completed or disputed transaction.
+
+### 9.11 Schema evolution and migrations
+
+Database schema definitions and migration scripts must be version-controlled alongside backend code.
+
+Schema changes must be explicit, reviewable, and deployed in controlled steps. Prefer non-destructive changes and preserve compatibility between deployed backend functions and the schema during rollout.
+
+For potentially breaking changes, use an expand-and-contract approach:
+
+1. Add the new schema structure.
+2. Deploy backend code that supports the transition.
+3. Migrate existing records.
+4. Verify the migration and resulting data.
+5. Remove obsolete structures in a later controlled deployment.
+
+Appwrite schema changes are not part of database row transactions. A schema update and its data migration must therefore be planned and recovered as separate deployment operations.
+
+### 9.12 CA-05 decisions and implementation boundary
+
+The following decisions are approved:
+
+- Appwrite TablesDB is the initial structured persistence store; Appwrite Storage is used for ticket files.
+- All persistence access is through trusted backend functions; mobile has no direct TablesDB read/write access.
+- The nine logical persistence responsibilities in section 9.3 define the initial domain boundary, not a fixed physical table count.
+- Cross-entity references use explicit scalar IDs rather than native Appwrite relationship columns.
+- Internal domain data is structured; serialized JSON is limited to opaque provider-specific information that does not require field-level queries.
+- Sensitive travel-document values use application-layer encryption with backend-managed keys; card PAN and CVV are not stored.
+- Query patterns, uniqueness requirements, and background-processing indexes are defined in section 9.7.
+- Appwrite transactions protect atomic internal writes but never span external provider requests.
+- Backup/restoration, category-based retention, and version-controlled migration practices are production requirements.
+
+The following remain outside CA-05 approval and must be specified before implementation: exact physical tables and columns, column types and lengths, final index definitions, Appwrite SDK/runtime versions, encryption algorithm and key-management configuration, backup service configuration, and concrete retention/RPO/RTO targets.
+
+CA-05 approval does not authorize database creation, schema deployment, or application implementation.
