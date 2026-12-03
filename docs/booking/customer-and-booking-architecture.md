@@ -1,13 +1,13 @@
 # Customer and Booking Architecture
 
-**Document status:** Approved conceptual contracts for CA-01 and CA-02  
-**Last updated:** 2 December 2026  
+**Document status:** Approved conceptual contracts for CA-01 through CA-04  
+**Last updated:** 3 December 2026  
 **Scope:** Customer identity and persistent booking domain  
 **Implementation status:** No implementation changes are included in this document.
 
 This document records the decisions approved during the customer and booking architecture phase. It is intended to preserve the agreed domain boundaries and invariants as later milestones define transaction lifecycle, persistence, provider integration, and implementation details.
 
-It is a conceptual domain contract, not a final database schema or API specification. Where a detail is explicitly marked as pending, later milestones must settle it without silently changing the approved decisions.
+It is a conceptual domain and transaction contract, not a final database schema, API specification, or provider-specific state machine. Where a detail is explicitly marked as pending, later milestones must settle it without silently changing the approved decisions.
 
 ## 1. Product and architecture context
 
@@ -198,7 +198,7 @@ interface Booking {
 }
 ```
 
-The exact status values and transitions are deliberately deferred to CA-03. The final persistence schema and relationship mapping are deferred to CA-05.
+The high-level booking outcomes are defined in CA-03. The final persistence schema and relationship mapping are deferred to CA-05.
 
 ### 3.5 Booking ownership
 
@@ -246,7 +246,7 @@ The model must distinguish at least:
 - The amount actually charged.
 - Any later refund, reversal, or adjustment.
 
-The booking's current total is not an authoritative substitute for payment records. Payment attempts, provider references, amounts, statuses, and refunds/reversals require their own transaction records and will be specified in CA-03 and subsequent payment milestones.
+The booking's current total is not an authoritative substitute for payment records. Payment attempts, provider references, amounts, statuses, and refunds/reversals require their own transaction records, as defined conceptually in CA-03 and specified against the provider contract in subsequent payment milestones.
 
 Amount and currency representation must avoid floating-point monetary calculations. The final money representation and persistence contract remain to be specified.
 
@@ -260,7 +260,7 @@ Amount and currency representation must avoid floating-point monetary calculatio
 - Provider operation records should preserve the identifiers, request/response outcomes, timestamps, and reconciliation evidence needed to explain what happened.
 - Provider-specific structures should not leak into or define the core Booking domain unnecessarily.
 
-The exact provider operation model, idempotency strategy, and order lifecycle are deferred to CA-03 and CA-06.
+The internal operation-record requirements and safe-retry principles are defined in CA-03. Provider-specific operation mapping, idempotency keys, and order lifecycle are finalized in CA-06.
 
 ### 3.10 Failed, incomplete, and abandoned bookings
 
@@ -296,7 +296,225 @@ A failed transaction must not erase the customer identity or the booking evidenc
 | BKG-13 | Failed or incomplete transactions do not erase the booking's historical record. |
 | BKG-14 | A booking reference alone cannot grant access to booking information. |
 
-## 4. Persistence and implementation boundaries
+## 4. CA-03: Transaction Lifecycle
+
+### 4.1 Core decision: independent transaction outcomes
+
+A booking transaction coordinates several related but independently tracked outcomes:
+
+1. Internal booking lifecycle.
+2. Payment lifecycle.
+3. Airline order/reservation lifecycle.
+4. Ticket issuance lifecycle.
+
+These must not be collapsed into one status. Payment success does not prove that an airline reservation exists, and reservation confirmation does not prove that tickets have been issued.
+
+The internal booking is the coordinating business record. Its status is derived from authoritative outcomes across the relevant transaction dimensions, while the detailed records for each dimension remain independently available.
+
+### 4.2 Booking outcome
+
+The agreed conceptual booking outcomes are:
+
+| Outcome | Meaning |
+| --- | --- |
+| `pending` | The persistent booking exists, but transaction processing has not begun. |
+| `processing` | One or more transaction outcomes are still being resolved. |
+| `confirmed` | The airline reservation is confirmed and required tickets have been issued for all passengers. |
+| `unsuccessful` | The transaction has definitively failed to produce a successful booking. |
+
+These are high-level business outcomes, not a complete transition specification. Expiry, abandonment, and other operational classifications must be reconciled with persistence and recovery requirements.
+
+An unsuccessful booking may still have an unresolved financial reversal. Booking outcome and financial resolution are separate.
+
+### 4.3 Independent lifecycle dimensions
+
+#### Payment
+
+Payment must be tracked independently from booking confirmation and airline reservation.
+
+The internal model must be able to represent, at minimum, whether payment has not started, requires customer action, is processing, has succeeded, has definitively failed, has an uncertain outcome, or requires/has completed a reversal.
+
+This is a set of required concepts, not an approved final payment enum or state machine. The exact states, transitions, provider events, and retry rules are deferred until CA-06 validates Duffel's customer-card integration contract.
+
+#### Airline order and reservation
+
+Provider order creation and airline reservation confirmation are related but distinct facts. The existence of a Duffel order resource must not automatically be treated as proof that the airline reservation is confirmed.
+
+The internal model must distinguish an operation that has not started, is being submitted or processed, has been authoritatively confirmed, has definitively failed, or has an uncertain outcome.
+
+The exact mapping of Duffel responses, order events, order-resource availability, and reservation states is deferred to CA-06.
+
+#### Ticket issuance
+
+Ticket issuance is independent of reservation confirmation and must be verified at passenger level.
+
+The system must distinguish ticket issuance that has not started, is pending, is partially complete, is complete for all required passengers, has definitively failed, or has an uncertain outcome.
+
+A booking is not ticketed merely because one document exists. Required ticket documents must be verified for every passenger who requires one. The precise document rules and Duffel document mapping are deferred to CA-06.
+
+### 4.4 Booking confirmation rule
+
+A booking may be marked `confirmed` only when both conditions are authoritatively established:
+
+1. The airline reservation is confirmed.
+2. Required ticket issuance is verified for every passenger.
+
+Payment success alone is insufficient. Reservation confirmation alone is insufficient.
+
+If a reservation is confirmed while ticket issuance is pending, the booking remains in a processing outcome and the customer must receive an accurate explanation rather than a premature confirmation.
+
+### 4.5 Backend-owned orchestration
+
+Transaction orchestration is owned by the backend, not by the mobile application.
+
+The mobile application may:
+- Initiate the booking transaction.
+- Collect card details and handle 3DS through the specifically approved Duffel React Native SDK components.
+- Present required customer actions.
+- Display processing and final outcomes.
+- Retrieve the authoritative booking state.
+
+The backend is responsible for:
+- Persisting transaction and provider-operation intent.
+- Coordinating provider operations.
+- Maintaining authoritative payment, reservation, ticket, and booking outcomes.
+- Processing provider events.
+- Preventing duplicate processing.
+- Reconciling uncertain or missing outcomes.
+- Determining when the booking is confirmed or unsuccessful.
+- Initiating and tracking required financial reversals.
+
+The backend may use asynchronous workers for long-running operations. The mobile app must not be required to remain open for a transaction to complete or reconcile.
+
+### 4.6 Uncertain outcomes and safe retries
+
+A timeout, dropped connection, or missing response does not prove that an external operation failed.
+
+For any operation that could create a financial side effect or airline order:
+
+1. Persist the operation intent and internal identifier before making the external request.
+2. Submit the operation through the backend.
+3. If the result is uncertain, preserve that uncertainty.
+4. Do not blindly repeat the operation.
+5. Reconcile using provider events and authoritative provider resources.
+6. Retry only when the original operation's outcome and provider rules establish that retry is safe.
+
+Provider events must be processed idempotently. Duplicate or out-of-order events must not cause duplicate financial/order operations or regress an already established booking outcome. Webhooks are important signals, but reconciliation must also recover missed or delayed events.
+
+### 4.7 Required failure scenarios
+
+The architecture must safely handle at least these scenarios:
+
+- **Payment definitively fails:** establish whether any reservation or other side effect exists before concluding the booking is unsuccessful or permitting another attempt.
+- **Payment succeeds but reservation creation definitively fails:** mark the booking unsuccessful, initiate the required reversal/refund, and track that financial resolution independently.
+- **Order-creation request times out:** mark the outcome uncertain and reconcile the original operation before any potentially duplicative retry.
+- **Reservation succeeds but ticket issuance is delayed:** retain a processing outcome until required tickets are verified for all passengers.
+- **Ticket issuance succeeds but the event is missed:** reconcile against authoritative provider order/document data and update the booking from verified evidence.
+- **Customer closes or loses connectivity:** backend processing and reconciliation continue independently of the device.
+
+### 4.8 Transaction lifecycle invariants
+
+| ID | Invariant |
+| --- | --- |
+| TXN-01 | Booking, payment, reservation, and ticket issuance outcomes are tracked independently. |
+| TXN-02 | Payment success alone never means booking success. |
+| TXN-03 | Reservation confirmation alone never means booking success. |
+| TXN-04 | A booking is confirmed only when reservation confirmation and required ticket issuance for all passengers are established. |
+| TXN-05 | Payment failure is not proof that no reservation or other side effect exists. |
+| TXN-06 | An uncertain payment outcome is reconciled before another potentially duplicative payment operation. |
+| TXN-07 | An uncertain order-creation outcome is reconciled before another order-creation operation. |
+| TXN-08 | Every transaction-critical external operation has a persistent internal operation record. |
+| TXN-09 | Provider events are handled idempotently and cannot cause duplicate financial or order operations. |
+| TXN-10 | Older or out-of-order provider events cannot regress an authoritative booking outcome. |
+| TXN-11 | Required ticket issuance is verified for every passenger who requires a ticket. |
+| TXN-12 | Failed bookings remain available for operational investigation and financial reconciliation. |
+| TXN-13 | Financial reversal is tracked independently of the booking outcome. |
+| TXN-14 | Customers are not told a booking is confirmed until the confirmation criteria are satisfied. |
+| TXN-15 | Transaction orchestration and authoritative state transitions are backend-owned. |
+
+### 4.9 CA-03 boundaries and deferred provider decisions
+
+CA-03 defines the internal business guarantees and lifecycle dimensions. It does not finalize Duffel-specific payment states, order-creation sequencing, response mapping, webhook mapping, or retry semantics.
+
+Those details must be established in CA-06 against the actual approved Duffel customer-card integration and order API contract. Do not turn illustrative lifecycle concepts into final provider-specific enums or transitions before that validation.
+
+---
+
+## 5. CA-04: Booking Access and Account Recovery
+
+### 5.1 Core decision
+
+All booking retrieval requires an authenticated customer. There is no separate guest-booking retrieval mechanism.
+
+Booking ownership is established by the internal customer relationship defined in CA-01 and CA-02. A customer can retrieve bookings across devices after authenticating to the same account.
+
+### 5.2 Authorized booking retrieval
+
+For every booking retrieval request:
+
+1. The mobile application sends the request with its authenticated Appwrite session.
+2. The backend validates the session.
+3. The backend resolves the authenticated Appwrite user to the internal customer record.
+4. The backend retrieves only bookings owned by that customer.
+5. The backend returns only the information appropriate to the requested operation.
+
+The backend must derive customer ownership from the authenticated identity. It must not trust a client-supplied `customerId` as authorization.
+
+Booking retrieval should use persisted internal data and must not depend on Duffel being available. Provider reconciliation may update booking information separately, but a provider outage must not prevent access to information already stored internally.
+
+### 5.3 Booking references and passenger identity
+
+- A booking reference is a non-secret identifier, not an authentication credential.
+- Knowing a booking reference, passenger name, itinerary, or travel date does not grant access to booking information.
+- A passenger's inclusion in a booking does not make that passenger an owner or grant them access.
+- Only the customer associated with the booking can retrieve it through the V1 customer account experience.
+- Booking sharing, family access, and passenger self-service access are not included in the current scope.
+
+### 5.4 Cross-device access and authentication recovery
+
+A customer can access their booking history from another device by authenticating through either supported method: email + OTP or email + password. Both methods resolve to the same Appwrite account and internal customer identity.
+
+A customer who forgets their password can authenticate through OTP and configure a new password without creating a new customer identity.
+
+Losing the authentication session does not change booking ownership. The customer can authenticate again using an available method.
+
+### 5.5 Loss of registered email access
+
+A dedicated recovery process for customers who permanently lose access to their registered email is not part of the current V1 architecture.
+
+No booking-reference-only recovery, automatic transfer to another email, or special manual ownership-transfer workflow is being introduced at this stage. This is an acknowledged limitation to revisit only if customer demand or operational evidence justifies a future scope change.
+
+### 5.6 Information minimization
+
+Booking access should expose only the information needed for the requested purpose.
+
+- Booking history should provide summary information without unnecessarily returning sensitive travel-document data.
+- Booking details may expose the passenger, itinerary, pricing, and reservation information needed to understand the booking.
+- Travel documents should be retrieved through an appropriately protected operation.
+- Payment and financial-resolution details should be exposed only where appropriate to the authenticated customer and requested view.
+
+Sensitive passenger and travel information remains subject to the security, encryption, masking, retention, and access-control requirements defined for persistence and implementation.
+
+### 5.7 Booking access invariants
+
+| ID | Invariant |
+| --- | --- |
+| ACC-01 | Every booking retrieval operation requires an authenticated customer. |
+| ACC-02 | Booking ownership is resolved from authenticated server-side identity. |
+| ACC-03 | Customers can retrieve only bookings belonging to their internal customer record. |
+| ACC-04 | A booking reference is an identifier and never an authorization credential. |
+| ACC-05 | Booking history is available across devices after successful authentication. |
+| ACC-06 | Loss of an authentication session does not change persistent booking ownership. |
+| ACC-07 | OTP and password authentication resolve to the same customer identity and booking history. |
+| ACC-08 | Passenger identity does not independently grant booking access. |
+| ACC-09 | Booking retrieval uses persisted internal data and remains available when Duffel is unavailable. |
+| ACC-10 | Sensitive travel and transaction information is exposed only through appropriately authorized operations. |
+| ACC-11 | No separate guest booking-retrieval path is provided. |
+| ACC-12 | No dedicated lost-email recovery or booking-ownership transfer process is included in V1. |
+
+---
+
+## 6. Persistence and implementation boundaries
 
 The domain contracts above do not yet prescribe the final Appwrite TablesDB schema, indexes, permissions, or API payloads. These belong in the persistence architecture milestone (CA-05).
 
@@ -308,7 +526,7 @@ The implementation must preserve these boundaries:
 - Database writes and external Duffel operations cannot be assumed to be atomic. Persist operation intent before making external calls, record provider outcomes, and reconcile uncertain results.
 - Sensitive passenger/travel-document data requires restricted access, appropriate encryption, masking, retention controls, and protection from logs. Exact implementation is to be designed in the relevant security/persistence work.
 
-## 5. Decisions intentionally deferred
+## 7. Decisions intentionally deferred
 
 The following are not settled by CA-01 or CA-02 and must be handled in their respective milestones:
 
@@ -316,7 +534,7 @@ The following are not settled by CA-01 or CA-02 and must be handled in their res
 | --- | --- | --- |
 | Booking and transaction status machines | CA-03 | Define booking, payment, reservation, and ticket states and legal transitions. |
 | Payment and order operation records | CA-03 / BR-06 / BR-07 | Define operation identities, idempotency, uncertain outcomes, and reconciliation. |
-| Guest/recovery access | Superseded by CA-01 identity model; secure recovery details remain in CA-03/CA-04 if retained | Do not reintroduce a separate guest customer type without an approved scope change. |
+| Lost-email account recovery | Deferred beyond V1 | No dedicated recovery or booking-ownership transfer flow is included; revisit only if customer demand justifies it. |
 | Persistence schema and indexes | CA-05 | Map the approved domain to Appwrite persistence and permissions. |
 | Duffel integration mapping | CA-06 | Define provider resource references, requests, events, and reconciliation. |
 | Booking reference format | CA-05 | Define generation, uniqueness, collision handling, and display rules. |
@@ -324,13 +542,13 @@ The following are not settled by CA-01 or CA-02 and must be handled in their res
 | Customer contact snapshot policy | CA-05 | Decide which customer contact details are snapshotted for historical communication. |
 | Post-order cancellation/modification | Booking management | Define a separate management workflow; not part of current V1 implementation. |
 
-## 6. Milestone status
+## 8. Milestone status
 
 - **CA-01 Customer Identity:** Conceptual contract approved on 2 December 2026.
 - **CA-02 Booking Domain:** Conceptual contract approved on 2 December 2026.
-- **CA-03 Transaction Lifecycle:** Next milestone; not yet designed or approved.
-- **CA-04 Guest Access:** The former guest-versus-registered distinction is superseded by the CA-01 deferred identity model. Any remaining secure access/recovery concerns must be reconciled with that model rather than introducing a separate guest customer type.
-- **CA-05 Persistence Architecture:** Pending.
+- **CA-03 Transaction Lifecycle:** Conceptual contract approved on 3 December 2026. Provider-specific payment states and order-creation sequence remain deferred to CA-06.
+- **CA-04 Booking Access and Account Recovery:** Conceptual contract approved on 3 December 2026. Dedicated recovery for loss of registered email access is deferred beyond V1.
+- **CA-05 Persistence Architecture:** Next milestone; pending.
 - **CA-06 Provider Integration:** Pending.
 - **CA-07 Architecture Consolidation:** Pending.
 
