@@ -2,7 +2,7 @@
 
 ## Project Scope & V1 Definition
 
-**Document version:** 1.1  
+**Document version:** 1.2  
 **Status:** Working baseline  
 **Product:** Book Flight  
 **Release target:** V1
@@ -115,15 +115,13 @@ Users should be able to complete their selected flight bookings.
 - Duplicate transaction protection.
 - Transaction recovery and reconciliation.
 
-**Note:** The initial payment direction is Duffel's approved customer-card integration. Detailed payment and booking lifecycle contracts must be completed before implementation. Provider eligibility, supported card/region restrictions, and React Native SDK compatibility must be verified. The official Duffel React Native card-capture/3DS components are a narrowly scoped mobile exception; mobile must not call Duffel REST endpoints or contain Duffel access tokens.
+**Note:** The initial payment direction is Duffel's customer-card integration, subject to verification of account eligibility, supported card/region restrictions, and React Native SDK compatibility before implementation. The official Duffel React Native card-capture/3DS components are a narrowly scoped mobile exception; mobile must not call Duffel REST endpoints or contain Duffel access tokens.
 
 ### 3.4 Booking Management
 
 Users should be able to retrieve and access their existing bookings.
 
 Booking access is available only to the authenticated customer who owns the booking. The backend derives ownership from the authenticated Appwrite identity; a booking reference, passenger identity, or client-supplied customer ID cannot grant access. Booking history is available across devices after authentication. A dedicated recovery process for customers who permanently lose access to their registered email is deferred beyond V1; no booking-reference-only recovery or ownership-transfer workflow is included.
-
-
 
 **Capabilities:**
 
