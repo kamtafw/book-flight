@@ -528,12 +528,12 @@ The implementation must preserve these boundaries:
 
 ## 7. Decisions intentionally deferred
 
-The following are not settled by CA-01 or CA-02 and must be handled in their respective milestones:
+The following implementation details remain open and must be handled in their respective milestones:
 
 | Area | Owning milestone | Open responsibility |
 | --- | --- | --- |
-| Booking and transaction status machines | CA-03 | Define booking, payment, reservation, and ticket states and legal transitions. |
-| Payment and order operation records | CA-03 / BR-06 / BR-07 | Define operation identities, idempotency, uncertain outcomes, and reconciliation. |
+| Detailed state transitions and expiry classifications | CA-05 / CA-06 | Finalize persistence representation and provider-informed transitions without changing the approved CA-03 business outcomes. |
+| Provider payment/order operation mapping | CA-06 / BR-06 / BR-07 | Map actual Duffel operations, events, idempotency, uncertain outcomes, and reconciliation into the CA-03 internal contract. |
 | Lost-email account recovery | Deferred beyond V1 | No dedicated recovery or booking-ownership transfer flow is included; revisit only if customer demand justifies it. |
 | Persistence schema and indexes | CA-05 | Map the approved domain to Appwrite persistence and permissions. |
 | Duffel integration mapping | CA-06 | Define provider resource references, requests, events, and reconciliation. |
